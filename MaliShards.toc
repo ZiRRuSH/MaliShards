@@ -1,9 +1,10 @@
 ## Interface: 16001
 ## Title: MaliShards
-## Notes: Keep your souls. Lose the excess.
+## Notes: Passively trims excess Soul Shards as you play.
 ## Author: Mali Gnosis
-## Version: 0.2.3
-## IconTexture: Interface\Icons\INV_Misc_Gem_Amethyst_02
+## Version: 0.3
+## IconTexture: Interface\AddOns\MaliShards\media\icon
 ## Category: Inventory
 ## SavedVariablesPerCharacter: MaliShardsDB
+MaliLite.lua
 MaliShards.lua
