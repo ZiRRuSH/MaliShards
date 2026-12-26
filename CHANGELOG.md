@@ -25,3 +25,16 @@
 - **New default: keep 16 shards.** Your own setting carries over if you've changed it.
 - **The macro is made once.** It's created on your first login, as before. If you delete it, it stays deleted; **Create macro** or `/mshards macro` brings it back.
 - `/mshards minimap` now hides or shows the icon right away, no `/reload` needed.
+
+## 🔮 0.2.3.2 — Right-click to trim
+
+- **Right-click the minimap icon** to trim one excess shard. Left-click still opens the settings, and the tooltip now lists both.
+
+## 🔮 0.2.3.1 — Keybinding fix
+
+- **The keybinding shows up where it should,** under **MaliShards** in the Keybindings menu, as **Trim Soul Shard**.
+
+## 🔮 0.2.3 — First release
+
+- **Choose how many Soul Shards to keep.** Each press of the **MaliShards** macro, or of `/mshards delete` in your own out-of-combat macro, trims one excess shard until you're down to what you keep.
+- **A minimap icon** opens the settings, and `/mshards help` lists the commands.
