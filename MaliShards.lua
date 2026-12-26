@@ -7,11 +7,12 @@ local MACRO_ICON = 136163
 local MACRO_BODY = "/click MaliShardsDeleteButton"
 local BLOCK_ALERT = 5
 local ALERT_GAP = 300
-local db, panel, capInput, minimapButton, syncSwitches
+local LOG_SIZE = 20
+local db, panel, keepInput, minimapButton, syncSwitches
 local view = {}
 
 -- Shards deleted since the bags last updated. WoW reports bag changes a moment after a
--- delete, so without this, fast inputs would see the old count and trim below the limit.
+-- delete, so without this, fast inputs would see the old count and trim past the keep amount.
 local pending = 0
 local shardCount = 0
 
@@ -22,6 +23,48 @@ local blockStreak, lastAlert = 0, nil
 -- Messages
 local function Message(text)
     print("|cffae77ffMaliShards:|r " .. text)
+end
+
+-- A short record of anything that gets in trimming's way, kept in saved variables so
+-- it survives a reload or a disabled addon. Repeats of the same event share one line.
+local function Log(text)
+    if not db then
+        return
+    end
+
+    local now = date("%Y-%m-%d %H:%M")
+    local last = db.log[#db.log]
+
+    if last and last.text == text then
+        last.count = (last.count or 1) + 1
+        last.latest = now
+        return
+    end
+
+    table.insert(db.log, { time = now, text = text })
+
+    while #db.log > LOG_SIZE do
+        table.remove(db.log, 1)
+    end
+end
+
+local function ShowLog()
+    if #db.log == 0 then
+        Message("Nothing logged yet.")
+        return
+    end
+
+    Message("Recent events, oldest first:")
+
+    for _, entry in ipairs(db.log) do
+        local repeats = ""
+
+        if entry.count then
+            repeats = " (x" .. entry.count .. ", last " .. entry.latest .. ")"
+        end
+
+        print("  " .. entry.time .. "  " .. entry.text .. repeats)
+    end
 end
 
 -- Inventory
@@ -70,31 +113,25 @@ local function UpdateCount()
 end
 
 -- Settings
-local function SetCap(value)
-    local limit = tonumber(value)
+-- An empty box just goes back to the current amount; only real mistakes get a message.
+local function SetKeep(value)
+    local amount = tonumber(value)
 
-    if not limit or limit < 0 or limit > 200 or limit ~= math.floor(limit) then
-        Message("Enter a whole number from 0 to 200.")
-
-        if capInput then
-            capInput:SetText(tostring(db.max))
-        end
-
-        return
+    if amount and amount >= 0 and amount <= 200 and amount == math.floor(amount) then
+        db.max = amount
+        Refresh()
+    elseif value ~= "" then
+        Message("Keep must be a whole number from 0 to 200.")
     end
 
-    db.max = limit
-
-    if capInput then
-        capInput:SetText(tostring(limit))
+    if keepInput then
+        keepInput:SetText(tostring(db.max))
     end
-
-    Refresh()
 end
 
 -- Deletion. Returns true when a shard was deleted. Quiet calls (from trim as you play)
 -- skip the chat messages.
-local function Trim(quiet)
+local function Trim(quiet, source)
     if not db or InCombatLockdown() then
         return false
     end
@@ -151,6 +188,14 @@ local function Trim(quiet)
     if not success or GetCursorInfo() ~= nil then
         ClearCursor()
 
+        if source == "keys" then
+            Log("Trim blocked by the game (key press)")
+        elseif source == "clicks" then
+            Log("Trim blocked by the game (world click)")
+        else
+            Log("Trim blocked by the game (button, macro or keybinding)")
+        end
+
         if not quiet then
             Message("Deletion did not complete; the client may be restricting it.")
         end
@@ -178,8 +223,8 @@ BINDING_NAME_MALISHARDS_DELETE = "Trim Soul Shard"
 
 -- Trim as you play: MaliInput hands over real key presses and world clicks, one action
 -- per input across every Mali addon.
-local function PassiveTrim()
-    local trimmed, reason = Trim(true)
+local function PassiveTrim(source)
+    local trimmed, reason = Trim(true, source)
 
     if reason ~= "blocked" then
         return trimmed
@@ -189,6 +234,7 @@ local function PassiveTrim()
 
     if blockStreak >= BLOCK_ALERT and (not lastAlert or GetTime() - lastAlert >= ALERT_GAP) then
         lastAlert = GetTime()
+        Log("Warned in chat: blocked " .. blockStreak .. " times in a row")
         print("|cffae77ffMaliShards:|r |cffff5a3cTrimming has been blocked " .. blockStreak
             .. " times in a row.|r Another addon may be using the same key presses and clicks."
             .. " Trim as you play stays on and keeps trying.")
@@ -319,27 +365,27 @@ local function BuildUI()
     local fewer = lite.IconButton(panel, "chevron-left", 26, 12)
     fewer:SetPoint("TOPLEFT", 140, -108)
     fewer:SetScript("OnClick", function()
-        SetCap(math.max(0, db.max - 1))
+        SetKeep(math.max(0, db.max - 1))
     end)
-    capInput = lite.EditBox(panel, 52, 172, -108)
-    capInput:SetNumeric(true)
-    capInput:SetMaxLetters(3)
-    capInput:SetText(tostring(db.max))
-    capInput:SetScript("OnEnterPressed", function(self)
-        SetCap(self:GetText())
+    keepInput = lite.EditBox(panel, 52, 172, -108)
+    keepInput:SetNumeric(true)
+    keepInput:SetMaxLetters(3)
+    keepInput:SetText(tostring(db.max))
+    keepInput:SetScript("OnEnterPressed", function(self)
+        SetKeep(self:GetText())
         self:ClearFocus()
     end)
-    capInput:SetScript("OnEscapePressed", function(self)
+    keepInput:SetScript("OnEscapePressed", function(self)
         self:SetText(tostring(db.max))
         self:ClearFocus()
     end)
-    capInput:HookScript("OnEditFocusLost", function(self)
-        SetCap(self:GetText())
+    keepInput:HookScript("OnEditFocusLost", function(self)
+        SetKeep(self:GetText())
     end)
     local more = lite.IconButton(panel, "chevron-right", 26, 12)
     more:SetPoint("TOPLEFT", 230, -108)
     more:SetScript("OnClick", function()
-        SetCap(math.min(200, db.max + 1))
+        SetKeep(math.min(200, db.max + 1))
     end)
 
     view.trim = lite.Button(panel, "Trim one", 117, 14, -146, MaliShards_Delete, true, "scissors")
@@ -433,14 +479,15 @@ end
 
 -- Commands
 local function ShowHelp()
-    Message("/mshards - Open settings")
-    Message("/mshards set N - Set maximum shards (0-200)")
-    Message("/mshards status - Show shard count and maximum")
-    Message("/mshards delete - Delete one excess shard")
+    Message("/mshards - Open or close the window")
+    Message("/mshards keep N - Keep N shards (0-200)")
+    Message("/mshards status - Show your shards, how many you keep, and trim as you play")
+    Message("/mshards delete - Trim one excess shard")
     Message("/mshards keys - Turn trimming on key press on or off")
     Message("/mshards clicks - Turn trimming on world click on or off")
     Message("/mshards macro - Create the macro")
     Message("/mshards minimap - Show or hide the minimap icon")
+    Message("/mshards log - Show recent events, for troubleshooting")
 end
 
 SLASH_MALISHARDS1 = "/malishards"
@@ -455,12 +502,16 @@ SlashCmdList.MALISHARDS = function(message)
 
     if command == "" then
         TogglePanel()
-    elseif command == "set" then
-        SetCap(argument)
+    elseif command == "keep" or command == "set" then
+        if argument == "" then
+            Message("Keeping " .. db.max .. " shards. Type /mshards keep N to change it.")
+        else
+            SetKeep(argument)
+        end
     elseif command == "delete" or command == "trim" then
         MaliShards_Delete()
     elseif command == "status" then
-        Message((shardCount - pending) .. " carried; cap " .. db.max .. "; trim as you play: "
+        Message((shardCount - pending) .. " shards, keeping " .. db.max .. ". Trim as you play: "
             .. PassiveSummary() .. ".")
     elseif command == "keys" or command == "clicks" then
         local source = command == "keys" and "trimOnKeys" or "trimOnClicks"
@@ -477,6 +528,13 @@ SlashCmdList.MALISHARDS = function(message)
         end
 
         Message("Minimap icon " .. (db.hideMinimap and "hidden." or "shown."))
+    elseif command == "log" then
+        if argument == "clear" then
+            db.log = {}
+            Message("Log cleared.")
+        else
+            ShowLog()
+        end
     else
         ShowHelp()
     end
@@ -487,20 +545,26 @@ local events = CreateFrame("Frame")
 events:RegisterEvent("ADDON_LOADED")
 events:RegisterEvent("PLAYER_LOGIN")
 events:RegisterEvent("BAG_UPDATE_DELAYED")
-events:SetScript("OnEvent", function(self, event, name)
+events:RegisterEvent("ADDON_ACTION_BLOCKED")
+events:RegisterEvent("ADDON_ACTION_FORBIDDEN")
+events:SetScript("OnEvent", function(self, event, name, detail)
     if event == "ADDON_LOADED" and name == addonName then
         if type(MaliShardsDB) ~= "table" then
             MaliShardsDB = {}
         end
 
         db = MaliShardsDB
-        local limit = tonumber(db.max)
+        local amount = tonumber(db.max)
 
-        if not limit or limit < 0 or limit > 200 or limit ~= math.floor(limit) then
-            limit = 16
+        if not amount or amount < 0 or amount > 200 or amount ~= math.floor(amount) then
+            amount = 16
         end
 
-        db.max = limit
+        db.max = amount
+
+        if type(db.log) ~= "table" then
+            db.log = {}
+        end
 
         if type(db.angle) ~= "number" then
             db.angle = 220
@@ -519,6 +583,8 @@ events:SetScript("OnEvent", function(self, event, name)
     elseif event == "PLAYER_LOGIN" and db then
         BuildUI()
         UpdateCount()
+        local getMetadata = C_AddOns and C_AddOns.GetAddOnMetadata
+        Log("Loaded " .. (getMetadata and getMetadata(addonName, "Version") or addonName))
         Message("Loaded. /mshards help to list commands.")
 
         if not db.macroOffered then
@@ -527,5 +593,9 @@ events:SetScript("OnEvent", function(self, event, name)
         end
     elseif event == "BAG_UPDATE_DELAYED" then
         UpdateCount()
+    elseif (event == "ADDON_ACTION_BLOCKED" or event == "ADDON_ACTION_FORBIDDEN")
+        and type(name) == "string" and name:find("^Mali") then
+        Log("Game " .. (event == "ADDON_ACTION_FORBIDDEN" and "forbade " or "blocked ") .. name
+            .. " from " .. tostring(detail))
     end
 end)

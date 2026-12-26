@@ -1,8 +1,8 @@
--- MaliInput 1: one shared watcher for actions that need a real key press or world click.
+-- MaliInput 2: one shared watcher for actions that need a real key press or world click.
 -- Every Mali addon that acts as you play bundles this file. The newest copy loaded runs
 -- for all of them, so each input does at most one protected action across the family.
 local _, ns = ...
-local VERSION = 1
+local VERSION = 2
 
 local lib = MaliInput
 
@@ -41,8 +41,22 @@ local function Busy()
     return GetCursorInfo() ~= nil
 end
 
+-- One addon's error must not cost the others their turn, so errors go to the game's
+-- handler and dispatch carries on.
+local function Try(fn, ...)
+    local ok, result = pcall(fn, ...)
+
+    if not ok then
+        geterrorhandler()(result)
+        return nil, true
+    end
+
+    return result, false
+end
+
 -- Tasks take turns, starting after the one that acted last, so one busy task can't
--- starve the others. A task's act returns true when it spent the input.
+-- starve the others. A task's act returns true when it spent the input. An error in
+-- act counts as spent, since the action may already have happened.
 function lib.Dispatch(source)
     local count = #lib.order
 
@@ -54,9 +68,13 @@ function lib.Dispatch(source)
         local index = (lib.last + step - 1) % count + 1
         local task = lib.tasks[lib.order[index]]
 
-        if task and task[source] and task.ready() and task.act(source) then
-            lib.last = index
-            return
+        if task and task[source] and Try(task.ready) then
+            local used, broke = Try(task.act, source)
+
+            if used or broke then
+                lib.last = index
+                return
+            end
         end
     end
 end

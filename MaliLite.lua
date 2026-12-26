@@ -1,9 +1,9 @@
--- Mali Lite 1.0: the Mali Style look in Soulstone colors, for small addons.
+-- Mali Lite 1.0.1: the Mali Style look in Soulstone colors, for small addons.
 
 local addonName, ns = ...
 local lite = {}
 ns.lite = lite
-lite.VERSION = "1.0"
+lite.VERSION = "1.0.1"
 
 local MEDIA = "Interface\\AddOns\\" .. addonName .. "\\media\\"
 local FONT = MEDIA .. "Inter-Regular.ttf"
@@ -274,7 +274,7 @@ function lite.Badge(parent)
     return badge
 end
 
--- A slim gauge: violet up to the limit, fel green past it, and a marker at the limit.
+-- A slim gauge: violet up to the limit, green past it, and a marker at the limit.
 function lite.Gauge(parent, width)
     local gauge = CreateFrame("Frame", nil, parent)
     gauge:SetSize(width, 6)
