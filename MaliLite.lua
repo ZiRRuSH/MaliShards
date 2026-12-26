@@ -1,10 +1,11 @@
--- Mali Lite: the Mali Style look in Soulstone colors, trimmed to what MaliShards uses.
+-- Mali Lite 1.0: the Mali Style look in Soulstone colors, for small addons.
 
-local _, ns = ...
+local addonName, ns = ...
 local lite = {}
 ns.lite = lite
+lite.VERSION = "1.0"
 
-local MEDIA = "Interface\\AddOns\\MaliShards\\media\\"
+local MEDIA = "Interface\\AddOns\\" .. addonName .. "\\media\\"
 local FONT = MEDIA .. "Inter-Regular.ttf"
 local GAME_FONT_LOCALES = { koKR = true, zhCN = true, zhTW = true }
 local useGameFont = GetLocale and GAME_FONT_LOCALES[GetLocale()] or false

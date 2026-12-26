@@ -1,5 +1,11 @@
 # 📜 Changelog
 
+## 🔮 0.4 — Plays well with others
+
+- **Shares your inputs with other Mali add-ons.** Each key press or world click does one thing, so MaliShards and other Mali add-ons that act as you play take turns instead of getting in each other's way.
+- **Trim as you play never switches itself off.** A blocked trim just waits for your next input. If trimming is blocked several times in a row, you get a warning in chat, at most once every five minutes.
+- **New logo** to match the rest of the Mali family.
+
 ## 🔮 0.3 — Trim as you play
 
 - **Trim as you play.** Each key press and each world click out of combat trims one excess shard, and your keys and clicks work exactly as usual. On by default; switch either off in the window, or with `/mshards keys` and `/mshards clicks`.

@@ -1,16 +1,23 @@
 -- Constants
 local addonName, ns = ...
 local lite = ns.lite
+local input = ns.input
 local SHARD_ID = 6265
 local MACRO_ICON = 136163
 local MACRO_BODY = "/click MaliShardsDeleteButton"
-local db, panel, capInput, minimapButton
+local BLOCK_ALERT = 5
+local ALERT_GAP = 300
+local db, panel, capInput, minimapButton, syncSwitches
 local view = {}
 
 -- Shards deleted since the bags last updated. WoW reports bag changes a moment after a
 -- delete, so without this, fast inputs would see the old count and trim below the limit.
 local pending = 0
 local shardCount = 0
+
+-- Passive trims blocked in a row. Another addon can spend an input first, so a block
+-- never switches trimming off; a long streak only earns a warning.
+local blockStreak, lastAlert = 0, nil
 
 -- Messages
 local function Message(text)
@@ -152,6 +159,7 @@ local function Trim(quiet)
     end
 
     pending = pending + 1
+    blockStreak = 0
     Refresh()
     return true
 end
@@ -168,66 +176,36 @@ deleteButton:SetScript("OnClick", MaliShards_Delete)
 BINDING_HEADER_MALISHARDS = "MaliShards"
 BINDING_NAME_MALISHARDS_DELETE = "Trim Soul Shard"
 
--- Trim as you play: every real key press or world click is an input WoW lets an addon
--- delete one item on. The key watcher passes each key straight on to the game.
-local passive = { applyAfterCombat = false }
+-- Trim as you play: MaliInput hands over real key presses and world clicks, one action
+-- per input across every Mali addon.
+local function PassiveTrim()
+    local trimmed, reason = Trim(true)
 
-local function PassiveTrim(source)
-    if not db or not db[source] or Excess() <= 0 then
-        return
+    if reason ~= "blocked" then
+        return trimmed
     end
 
-    if GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus() then
-        return
+    blockStreak = blockStreak + 1
+
+    if blockStreak >= BLOCK_ALERT and (not lastAlert or GetTime() - lastAlert >= ALERT_GAP) then
+        lastAlert = GetTime()
+        print("|cffae77ffMaliShards:|r |cffff5a3cTrimming has been blocked " .. blockStreak
+            .. " times in a row.|r Another addon may be using the same key presses and clicks."
+            .. " Trim as you play stays on and keeps trying.")
     end
 
-    local _, reason = Trim(true)
-
-    if reason == "blocked" then
-        db[source] = false
-        passive.Apply()
-        Message("The game blocked trimming on " .. (source == "trimOnKeys" and "key presses" or "world clicks")
-            .. ", so that option is off. The Trim button and macro still work.")
-
-        if passive.sync then
-            passive.sync()
-        end
-    end
-end
-
-passive.keys = CreateFrame("Frame", nil, UIParent)
-passive.keys:SetSize(1, 1)
-passive.keys:SetPoint("TOPLEFT")
-passive.keys:SetScript("OnKeyDown", function()
-    PassiveTrim("trimOnKeys")
-end)
-
-function passive.Apply()
-    if InCombatLockdown() then
-        passive.applyAfterCombat = true
-        return
-    end
-
-    passive.applyAfterCombat = false
-    passive.keys:SetPropagateKeyboardInput(true)
-    passive.keys:EnableKeyboard(db and db.trimOnKeys and true or false)
-end
-
-if WorldFrame then
-    WorldFrame:HookScript("OnMouseDown", function()
-        PassiveTrim("trimOnClicks")
-    end)
+    return true
 end
 
 local function SetPassive(source, enabled)
     db[source] = enabled and true or false
-    passive.Apply()
+    local applied = input.Set("MaliShards", source == "trimOnKeys" and "keys" or "clicks", db[source])
 
-    if passive.sync then
-        passive.sync()
+    if syncSwitches then
+        syncSwitches()
     end
 
-    if InCombatLockdown() and source == "trimOnKeys" then
+    if not applied then
         Message("Trim on key press will switch " .. (enabled and "on" or "off") .. " when combat ends.")
     end
 end
@@ -377,13 +355,13 @@ local function BuildUI()
         SetPassive("trimOnClicks", on)
     end, "Each click in the game world out of combat trims one excess shard.")
 
-    passive.sync = function()
+    syncSwitches = function()
         keys:SetOn(db.trimOnKeys)
         clicks:SetOn(db.trimOnClicks)
     end
 
     panel:HookScript("OnShow", function()
-        passive.sync()
+        syncSwitches()
         Refresh()
     end)
     table.insert(UISpecialFrames, "MaliShardsPanel")
@@ -508,7 +486,6 @@ end
 local events = CreateFrame("Frame")
 events:RegisterEvent("ADDON_LOADED")
 events:RegisterEvent("PLAYER_LOGIN")
-events:RegisterEvent("PLAYER_REGEN_ENABLED")
 events:RegisterEvent("BAG_UPDATE_DELAYED")
 events:SetScript("OnEvent", function(self, event, name)
     if event == "ADDON_LOADED" and name == addonName then
@@ -531,18 +508,23 @@ events:SetScript("OnEvent", function(self, event, name)
 
         db.trimOnKeys = db.trimOnKeys ~= false
         db.trimOnClicks = db.trimOnClicks ~= false
+        input.Register("MaliShards", {
+            keys = db.trimOnKeys,
+            clicks = db.trimOnClicks,
+            ready = function()
+                return Excess() > 0
+            end,
+            act = PassiveTrim,
+        })
     elseif event == "PLAYER_LOGIN" and db then
         BuildUI()
         UpdateCount()
-        passive.Apply()
         Message("Loaded. /mshards help to list commands.")
 
         if not db.macroOffered then
             db.macroOffered = true
             EnsureMacro(true)
         end
-    elseif event == "PLAYER_REGEN_ENABLED" and passive.applyAfterCombat then
-        passive.Apply()
     elseif event == "BAG_UPDATE_DELAYED" then
         UpdateCount()
     end

@@ -2,9 +2,10 @@
 ## Title: MaliShards
 ## Notes: Passively trims excess Soul Shards as you play.
 ## Author: Mali Gnosis
-## Version: 0.3
+## Version: 0.4
 ## IconTexture: Interface\AddOns\MaliShards\media\icon
 ## Category: Inventory
 ## SavedVariablesPerCharacter: MaliShardsDB
 MaliLite.lua
+MaliInput.lua
 MaliShards.lua

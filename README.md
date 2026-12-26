@@ -35,7 +35,7 @@ Prefer to trim by hand? Switch off **Trim as you play** and use the **Trim one**
 - While something is on your cursor
 - Below your limit
 
-If the game ever blocks trimming on key presses or clicks, MaliShards switches that option off and tells you. The button, macro and keybinding keep working.
+MaliShards shares key presses and clicks with other Mali add-ons, so each input does only one thing. If something else keeps using them first and trimming is blocked several times in a row, MaliShards warns you in chat and keeps trying.
 
 ## ⌨️ Commands
 
