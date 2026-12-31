@@ -48,7 +48,7 @@ Your shards trim themselves. Everything else is one icon and a click away. 💜
 
 ## 🔮 What's next
 
-A Demonic Sacrifice reminder for the buff icon bar. Got another warlock chore you'd like handled? [Suggest it](https://www.curseforge.com/wow/addons/malishards/comments).
+A Demonic Sacrifice reminder that remembers which buff you use. One click resummons the right demon, and the next puts the buff back on. Got another warlock chore you'd like handled? [Suggest it](https://www.curseforge.com/wow/addons/malishards/comments).
 
 💜 Part of the **Mali family** of addons for WoW Forever, alongside [Mali Music Player](https://www.curseforge.com/wow/addons/malimusicplayer), [Mali Fishing](https://www.curseforge.com/wow/addons/malifishing), [Mali's Tavern](https://www.curseforge.com/wow/addons/malitavern) and [Mali Auto Open](https://www.curseforge.com/wow/addons/maliautoopen).
 
