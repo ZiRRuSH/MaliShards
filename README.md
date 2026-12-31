@@ -28,7 +28,7 @@ Your shards trim themselves. Everything else is one icon and a click away. 💜
 ## 🚀 Getting started
 
 1. **Install it** with the CurseForge app. By hand, drop the **MaliShards** folder into your game's **AddOns** folder.
-2. **Left-click the minimap icon** and set it up how you like: how many shards to keep, your Soulstone icon, and which buffs to watch. The oil and Healthstone reminders start off, so switch those on if you want them.
+2. **Left-click the minimap icon** and set it up how you like: how many shards to keep, your Soulstone icon, and which buffs to watch. The oil and Healthstone reminders start set to off, so switch those on if you want them.
 3. **Play.** Your shards trim themselves, and the icons let you know when something needs a click.
 
 ⚔️ **Only during combat:** WoW won't let addons check your bags in a fight. It's rare, but if you get interrupted while you're making a stone, it can take an extra click.
