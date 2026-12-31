@@ -13,7 +13,6 @@ local MAX_ROWS = 10
 local ROW_TOP = -48
 local CIRCLE = 176
 local MEDIA = "Interface\\AddOns\\MaliShards\\media\\"
-local TITLE_FONT = MEDIA .. "GrenzeGotisch-Medium.ttf"
 local ASK = "Anyone need a summon?"
 local ASK_GAP = 5
 local REFRESH = 1
@@ -32,8 +31,6 @@ local MOCK = {
     { first = "Aldric", last = "Vesper", class = "PRIEST", where = "Duskwood" },
     { first = "Maximilianus", last = "Stormwhisper", class = "MAGE", where = "Stranglethorn Vale" },
 }
-
-local EDGE = { 0x5a / 255, 0x35 / 255, 0x76 / 255 }
 
 local function Readable(value)
     return value ~= nil and not ns.IsSecret(value)
@@ -57,7 +54,7 @@ local function Channel()
 end
 
 local function RitualName()
-    if not (IsPlayerSpell and IsPlayerSpell(RITUAL)) then
+    if not ns.SpellKnown(RITUAL) then
         return nil
     end
 
@@ -204,25 +201,6 @@ local function ShortNames(list)
     end
 end
 
--- The circle stays one size, centered on the window, and is cut off inside the
--- edge when the list is short.
-local function PlaceCircle(height)
-    local center, half = -height / 2, CIRCLE / 2
-    local high = math.min(center + half, -2)
-    local low = math.max(center - half, 2 - height)
-
-    if high <= low then
-        panel.circle:Hide()
-        return
-    end
-
-    panel.circle:ClearAllPoints()
-    panel.circle:SetPoint("TOP", panel, "TOP", 0, high)
-    panel.circle:SetSize(CIRCLE, high - low)
-    panel.circle:SetTexCoord(0, 1, (center + half - high) / CIRCLE, (center + half - low) / CIRCLE)
-    panel.circle:Show()
-end
-
 -- The panel. Rows are secure, so they only change out of a fight, and they hold still while
 -- the mouse is over the list so a name can't slide out from under a click, unless the wheel
 -- moved them. More than 10 scroll with the wheel.
@@ -306,7 +284,7 @@ local function Layout(scrolled)
 
     panel.ask:SetEnabled(InGroup())
     panel:SetHeight(-y + 11)
-    PlaceCircle(-y + 11)
+    ns.Watermark(panel, panel.circle, CIRCLE, -y + 11)
     panel.bar:Set(panel.first, MAX_ROWS, #list)
 end
 
@@ -320,7 +298,7 @@ local function Ask()
 
     askedAt = GetTime()
 
-    if not pcall(SendChatMessage, ASK, Channel()) then
+    if not ns.Say(ASK, Channel()) then
         ns.Message("Couldn't ask your group.")
     end
 end
@@ -336,54 +314,11 @@ end
 -- The spellbook look: a dark page with a faint summoning circle behind the names, a thicker
 -- edge with a metal corner in each corner, and the title in Grenze Gotisch. The edge and corners
 -- sit on a layer above the rows, so a lit row stays inside them.
-local function Edges()
-    local size = 2 * lite.Pixel(panel)
-    panel.edges.top:SetHeight(size)
-    panel.edges.bottom:SetHeight(size)
-    panel.edges.left:SetWidth(size)
-    panel.edges.right:SetWidth(size)
-end
-
 local function Dress()
-    local page = panel:CreateTexture(nil, "BACKGROUND", nil, -8)
-    page:SetAllPoints()
-    page:SetTexture(MEDIA .. "grimoire\\page")
+    ns.Page(panel)
     panel.circle = panel:CreateTexture(nil, "BACKGROUND", nil, -7)
     panel.circle:SetTexture(MEDIA .. "grimoire\\circle")
     panel.circle:SetAlpha(0.17)
-
-    panel.trim = CreateFrame("Frame", nil, panel)
-    panel.trim:SetAllPoints()
-    panel.trim:SetFrameLevel(panel:GetFrameLevel() + 6)
-    panel.edges = {}
-
-    for _, side in ipairs({ "top", "bottom", "left", "right" }) do
-        panel.edges[side] = panel.trim:CreateTexture(nil, "BORDER")
-        panel.edges[side]:SetColorTexture(EDGE[1], EDGE[2], EDGE[3], 1)
-    end
-
-    panel.edges.top:SetPoint("TOPLEFT")
-    panel.edges.top:SetPoint("TOPRIGHT")
-    panel.edges.bottom:SetPoint("BOTTOMLEFT")
-    panel.edges.bottom:SetPoint("BOTTOMRIGHT")
-    panel.edges.left:SetPoint("TOPLEFT")
-    panel.edges.left:SetPoint("BOTTOMLEFT")
-    panel.edges.right:SetPoint("TOPRIGHT")
-    panel.edges.right:SetPoint("BOTTOMRIGHT")
-    Edges()
-    panel:HookScript("OnShow", Edges)
-
-    panel.corners = {}
-
-    for _, corner in ipairs({ { "TOPLEFT", 2, -2, 0, 1, 0, 1 }, { "TOPRIGHT", -2, -2, 1, 0, 0, 1 },
-        { "BOTTOMLEFT", 2, 2, 0, 1, 1, 0 }, { "BOTTOMRIGHT", -2, 2, 1, 0, 1, 0 } }) do
-        local texture = panel.trim:CreateTexture(nil, "ARTWORK")
-        texture:SetSize(26, 26)
-        texture:SetPoint(corner[1], corner[2], corner[3])
-        texture:SetTexture(MEDIA .. "grimoire\\corner")
-        texture:SetTexCoord(corner[4], corner[5], corner[6], corner[7])
-        panel.corners[#panel.corners + 1] = texture
-    end
 
     panel.divider = panel:CreateTexture(nil, "ARTWORK")
     panel.divider:SetSize(212, 10)
@@ -391,17 +326,8 @@ local function Dress()
     panel.divider:SetTexture(MEDIA .. "grimoire\\divider")
     panel.divider:SetTexCoord(0, 424 / 512, 0, 20 / 32)
 
-    panel.title = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    panel.title:SetFont(TITLE_FONT, 18, "")
-
-    if not panel.title:GetFont() then
-        lite.Font(panel.title, 16)
-    end
-
-    local color = lite.colors.title
-    panel.title:SetTextColor(color[1], color[2], color[3])
+    panel.title = ns.PageTitle(panel, "Summoning Grimoire")
     panel.title:SetPoint("LEFT", panel, "TOPLEFT", 23, -19)
-    panel.title:SetText("Summoning Grimoire")
 end
 
 local function Build()

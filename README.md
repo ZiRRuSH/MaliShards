@@ -2,7 +2,7 @@
 
 # 🔮 MaliShards
 
-![Version](https://img.shields.io/badge/version-0.5-8a4fd0) ![WoW Forever](https://img.shields.io/badge/WoW-Forever-4a2a5e) ![License: MIT](https://img.shields.io/badge/license-MIT-1f7a45)
+![Version](https://img.shields.io/badge/version-0.5.1-8a4fd0) ![WoW Forever](https://img.shields.io/badge/WoW-Forever-4a2a5e) ![License: MIT](https://img.shields.io/badge/license-MIT-1f7a45)
 
 **Your warlock chores, handled.**
 

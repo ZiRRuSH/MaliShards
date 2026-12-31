@@ -2,7 +2,7 @@
 ## Title: MaliShards
 ## Notes: Trims excess Soul Shards as you play, and keeps an eye on your Soulstone, weapon stone, armor and Healthstone.
 ## Author: Mali Gnosis
-## Version: 0.5
+## Version: 0.5.1
 ## IconTexture: Interface\AddOns\MaliShards\media\icon
 ## Category: Inventory
 ## SavedVariablesPerCharacter: MaliShardsDB

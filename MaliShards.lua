@@ -128,6 +128,117 @@ function ns.ScrollBar(parent, top, bottom)
     return bar
 end
 
+-- The Grimoire's page, for both of its windows: the dark page, a 2 pixel edge in its own purple,
+-- and a metal corner in each corner. The edge and corners sit on a plain frame above the rows,
+-- so they never take a click.
+local PAGE_MEDIA = "Interface\\AddOns\\MaliShards\\media\\"
+local PAGE_EDGE = { 0x5a / 255, 0x35 / 255, 0x76 / 255 }
+
+local function PageEdges(frame)
+    local size = 2 * lite.Pixel(frame)
+    frame.edges.top:SetHeight(size)
+    frame.edges.bottom:SetHeight(size)
+    frame.edges.left:SetWidth(size)
+    frame.edges.right:SetWidth(size)
+end
+
+function ns.Page(frame)
+    frame.page = frame:CreateTexture(nil, "BACKGROUND", nil, -8)
+    frame.page:SetAllPoints()
+    frame.page:SetTexture(PAGE_MEDIA .. "grimoire\\page")
+
+    frame.trim = CreateFrame("Frame", nil, frame)
+    frame.trim:SetAllPoints()
+    frame.trim:SetFrameLevel(frame:GetFrameLevel() + 6)
+    frame.edges = {}
+
+    for _, side in ipairs({ "top", "bottom", "left", "right" }) do
+        frame.edges[side] = frame.trim:CreateTexture(nil, "BORDER")
+        frame.edges[side]:SetColorTexture(PAGE_EDGE[1], PAGE_EDGE[2], PAGE_EDGE[3], 1)
+    end
+
+    frame.edges.top:SetPoint("TOPLEFT")
+    frame.edges.top:SetPoint("TOPRIGHT")
+    frame.edges.bottom:SetPoint("BOTTOMLEFT")
+    frame.edges.bottom:SetPoint("BOTTOMRIGHT")
+    frame.edges.left:SetPoint("TOPLEFT")
+    frame.edges.left:SetPoint("BOTTOMLEFT")
+    frame.edges.right:SetPoint("TOPRIGHT")
+    frame.edges.right:SetPoint("BOTTOMRIGHT")
+    PageEdges(frame)
+    frame:HookScript("OnShow", PageEdges)
+
+    frame.corners = {}
+
+    for _, corner in ipairs({ { "TOPLEFT", 2, -2, 0, 1, 0, 1 }, { "TOPRIGHT", -2, -2, 1, 0, 0, 1 },
+        { "BOTTOMLEFT", 2, 2, 0, 1, 1, 0 }, { "BOTTOMRIGHT", -2, 2, 1, 0, 1, 0 } }) do
+        local texture = frame.trim:CreateTexture(nil, "ARTWORK")
+        texture:SetSize(26, 26)
+        texture:SetPoint(corner[1], corner[2], corner[3])
+        texture:SetTexture(PAGE_MEDIA .. "grimoire\\corner")
+        texture:SetTexCoord(corner[4], corner[5], corner[6], corner[7])
+        frame.corners[#frame.corners + 1] = texture
+    end
+end
+
+-- A title in Grenze Gotisch, or in our own font if the game can't load it.
+function ns.PageTitle(frame, text)
+    local title = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    title:SetFont(PAGE_MEDIA .. "GrenzeGotisch-Medium.ttf", 18, "")
+
+    if not title:GetFont() then
+        lite.Font(title, 16)
+    end
+
+    local color = lite.colors.title
+    title:SetTextColor(color[1], color[2], color[3])
+    title:SetText(text)
+    return title
+end
+
+-- A faint picture that stays one size, centered on the window, and is cut off inside the edge
+-- when the window is short. Out of a fight only, when the window's height is set.
+function ns.Watermark(frame, texture, size, height)
+    local center, half = -height / 2, size / 2
+    local high = math.min(center + half, -2)
+    local low = math.max(center - half, 2 - height)
+
+    if high <= low then
+        texture:Hide()
+        return
+    end
+
+    texture:ClearAllPoints()
+    texture:SetPoint("TOP", frame, "TOP", 0, high)
+    texture:SetSize(size, high - low)
+    texture:SetTexCoord(0, 1, (center + half - high) / size, (center + half - low) / size)
+    texture:Show()
+end
+
+-- Blizzard's new names first. The old ones only work while the game's old-name setting is on,
+-- and Blizzard says they'll go away.
+function ns.SpellKnown(spell)
+    local known = C_SpellBook and C_SpellBook.IsSpellKnown or IsPlayerSpell or IsSpellKnown
+    return known and known(spell) and true or false
+end
+
+function ns.Say(text, channel)
+    local send = C_ChatInfo and C_ChatInfo.SendChatMessage or SendChatMessage
+    return send ~= nil and pcall(send, text, channel)
+end
+
+function ns.GameAlerts()
+    if not RaidWarningFrame then
+        return nil
+    elseif RaidWarningUtil and RaidWarningUtil.AddMessage then
+        return RaidWarningUtil.AddMessage
+    elseif RaidNotice_AddMessage then
+        return function(text, color)
+            RaidNotice_AddMessage(RaidWarningFrame, text, color)
+        end
+    end
+end
+
 function ns.ClassColor(class)
     local color = class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]
 
@@ -277,10 +388,11 @@ function ns.RaidAlert(text, color, detail, sound)
         lines[2] = { text = detail, color = lite.colors.text }
     end
 
-    if RaidNotice_AddMessage and RaidWarningFrame then
+    local add = ns.GameAlerts()
+
+    if add then
         for _, entry in ipairs(lines) do
-            RaidNotice_AddMessage(RaidWarningFrame, entry.text,
-                { r = entry.color[1], g = entry.color[2], b = entry.color[3] })
+            add(entry.text, { r = entry.color[1], g = entry.color[2], b = entry.color[3] })
         end
     else
         OwnAlert(lines)

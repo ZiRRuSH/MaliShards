@@ -38,6 +38,9 @@ local ORDER = { PRIEST = 1, PALADIN = 2, DRUID = 3, SHAMAN = 4 }
 local REACH = 5697
 local OTHERS, YOU = 5, 6
 local LIST_ROWS = 8
+local LIST_WIDTH, LIST_TOP, LIST_BOTTOM = 240, -48, 11
+local STONE_ART = 176
+local HOVER = { 0x7a / 255, 0x3f / 255, 0xb8 / 255, 0.24 }
 
 -- /mshards debug stoned: made-up players for a screenshot, and a made-up raid for trying the
 -- wheel. Clicking a name only closes it.
@@ -105,10 +108,8 @@ local function InGroup()
 end
 
 local function Known()
-    local known = IsPlayerSpell or IsSpellKnown
-
     for rank = #STONES, 1, -1 do
-        if known and known(STONES[rank].create) then
+        if ns.SpellKnown(STONES[rank].create) then
             return STONES[rank]
         end
     end
@@ -622,13 +623,13 @@ local function PaintList()
     local left = found and CooldownLeft(found.entry) or 0
 
     if list.fake then
-        list.title:SetText("WHO GETS STONED?")
+        list.title:SetText("Who Gets Stoned?")
     elseif not found then
-        list.title:SetText("NO SOULSTONE YET")
+        list.title:SetText("No Soulstone yet")
     elseif left > 0 then
-        list.title:SetText(("Ready in " .. Words(left)):upper())
+        list.title:SetText("Ready in " .. Words(left))
     else
-        list.title:SetText("WHO GETS STONED?")
+        list.title:SetText("Who Gets Stoned?")
     end
 
     local muted = lite.colors.muted
@@ -714,7 +715,7 @@ local function LayoutList()
 
     local known = Known()
     local item = not list.fake and ((found and found.entry.item) or (known and known.item))
-    local y, gaps, last = -38, 0, nil
+    local y, gaps, last = LIST_TOP, 0, nil
 
     for _, gap in ipairs(list.gaps) do
         gap:Hide()
@@ -736,8 +737,8 @@ local function LayoutList()
 
             last = member.tier
             row:ClearAllPoints()
-            row:SetPoint("TOPLEFT", 1, y)
-            row:SetPoint("TOPRIGHT", scrolls and -10 or -1, y)
+            row:SetPoint("TOPLEFT", 5, y)
+            row:SetPoint("TOPRIGHT", scrolls and -12 or -5, y)
             row:SetAttribute("item", item and ("item:" .. item) or nil)
             row:SetAttribute("unit", member.unit)
             ns.SecureClicks(row)
@@ -749,7 +750,8 @@ local function LayoutList()
         end
     end
 
-    list:SetHeight(-y + 4)
+    list:SetHeight(-y + LIST_BOTTOM)
+    ns.Watermark(list, list.stone, STONE_ART, -y + LIST_BOTTOM)
     list:ClearAllPoints()
     list:SetPoint("TOPLEFT", icon, "TOPRIGHT", 10, 8)
     PaintList()
@@ -757,21 +759,35 @@ end
 
 local function BuildList()
     list = CreateFrame("Frame", "MaliShardsStoneList", UIParent, "SecureHandlerMouseWheelTemplate")
-    list:SetSize(236, 100)
+    list:SetSize(LIST_WIDTH, 100)
     list:SetFrameStrata("DIALOG")
     list:SetClampedToScreen(true)
     list:SetToplevel(true)
-    lite.Panel(list)
-    list.title = lite.Text(list, 11, lite.colors.title)
-    list.title:SetPoint("TOPLEFT", 12, -11)
-    list.title:SetText("WHO GETS STONED?")
-    lite.Divider(list, -32)
+    -- The Grimoire's page, with a faint Soulstone in its ring behind the names and a magenta
+    -- divider. Plain textures, placed only out of a fight.
+    ns.Page(list)
+    list.stone = list:CreateTexture(nil, "BACKGROUND", nil, -7)
+    list.stone:SetTexture(MEDIA .. "stoned\\soulstone")
+    list.stone:SetAlpha(0.15)
+    list.divider = list:CreateTexture(nil, "ARTWORK")
+    list.divider:SetSize(212, 10)
+    list.divider:SetPoint("TOP", 0, -32)
+    list.divider:SetTexture(MEDIA .. "stoned\\divider")
+    list.divider:SetTexCoord(0, 424 / 512, 0, 20 / 32)
+    list.title = ns.PageTitle(list, "Who Gets Stoned?")
+    list.title:SetPoint("CENTER", list, "TOP", 0, -19)
     list.rows, list.gaps = {}, {}
     list:SetAttribute("rows", LIST_ROWS)
     list:SetAttribute("_onmousewheel", LIST_WHEEL)
 
     for i = 1, LIST_ROWS do
-        local row = lite.ListRow(list, "SecureActionButtonTemplate")
+        local row = lite.ListRow(list, "SecureActionButtonTemplate", true)
+        row.fill:SetColorTexture(HOVER[1], HOVER[2], HOVER[3], HOVER[4])
+        row.tag:ClearAllPoints()
+        row.tag:SetPoint("RIGHT", -8, 0)
+        row.label:ClearAllPoints()
+        row.label:SetPoint("LEFT", 8, 0)
+        row.label:SetPoint("RIGHT", row.tag, "LEFT", -8, 0)
         row:SetAttribute("type", "item")
         row:SetScript("PreClick", function(self)
             if not list.fake then
@@ -793,7 +809,7 @@ local function BuildList()
         list.rows[i] = row
     end
 
-    list.bar = ns.ScrollBar(list, -40, 8)
+    list.bar = ns.ScrollBar(list, LIST_TOP - 2, 30)
 
     for i = 1, 2 do
         local gap = list:CreateTexture(nil, "ARTWORK")
@@ -1533,7 +1549,7 @@ function stone.Report()
     local first, last = UnitName("player")
     print("  Your name: " .. (Readable(first) and tostring(first) or "hidden")
         .. (Readable(last) and last and (" + " .. tostring(last)) or ""))
-    print("  Raid alerts: " .. ((RaidNotice_AddMessage and RaidWarningFrame) and "the game's raid warning frame"
+    print("  Raid alerts: " .. (ns.GameAlerts() and "the game's raid warning frame"
         or "MaliShards' own frame"))
 end
 

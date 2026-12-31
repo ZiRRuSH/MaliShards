@@ -1,5 +1,9 @@
 # 📜 Changelog
 
+## 💎 0.5.1 — A spellbook for your Soulstone
+
+- **Who Gets Stoned?** now matches the Summoning Grimoire: the same dark page, metal corners and gothic title, with a faint Soulstone in its ring behind the names and a magenta gem on the divider. Pointing at a name lights it softly, so the stone still shows through.
+
 ## 🔮 0.5 — Keep a stone up
 
 - **A Soulstone icon** you can put anywhere. Shift-drag to move it, and Shift-scroll over it to resize it.

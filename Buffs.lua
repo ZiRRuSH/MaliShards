@@ -145,8 +145,7 @@ local function IsWarlock()
 end
 
 local function Known(spell)
-    local known = IsPlayerSpell or IsSpellKnown
-    return known and known(spell) and true or false
+    return ns.SpellKnown(spell)
 end
 
 local function Dead()
