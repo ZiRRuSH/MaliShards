@@ -15,15 +15,23 @@ Your shards trim themselves. Everything else is one icon and a click away. 💜
 
 **Only want some of it?** Switch off whatever you don't need and use the rest.
 
+<p align="center">&nbsp;</p>
+
 <p align="center"><img src="docs/pictures/soulstone-colors.gif" alt="The Soulstone icon, one color at a time"><br><strong>The Soulstone icon</strong><br>The timer on it counts down how long your stone has left, or how long until the next one's ready.<br>Put it anywhere you like: Shift-drag to move it, Shift-scroll to resize it.</p>
 
-| <img src="docs/pictures/who-gets-stoned.png" alt="The Who gets stoned list"> | <img src="docs/pictures/grimoire.png" alt="The Summoning Grimoire"> |
-| :---: | :---: |
-| **"Who gets stoned?"**<br>In a group, one click on a name puts your stone on them. | **The Summoning Grimoire**<br>Right-click the minimap icon to open it. In a group, one click on a name targets them and starts the summon. |
+<p align="center">&nbsp;</p>
+
+<p align="center"><img src="docs/pictures/who-and-grimoire.png" alt="Who gets stoned: in a group, one click on a name puts your stone on them. The Summoning Grimoire: right-click the minimap icon to open it, and in a group, one click on a name targets them and starts the summon."></p>
+
+<p align="center">&nbsp;</p>
 
 <p align="center"><img src="docs/pictures/buff-icons.png" alt="The buff icons"><br><strong>The buff icon bar</strong><br>Pops up when you need it. Shift-drag to move it, Shift-scroll to resize it.</p>
 
+<p align="center">&nbsp;</p>
+
 <p align="center"><img src="docs/pictures/tabs.png" alt="The three tabs"><br><strong>The settings: Shards, Soulstone and Buffs</strong></p>
+
+<p align="center">&nbsp;</p>
 
 ## 🚀 Getting started
 
