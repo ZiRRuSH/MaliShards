@@ -5,8 +5,10 @@ manual-changelog:
     markup-type: markdown
 
 ignore:
+    - NOTES.md
     - docs/CURSEFORGE.md
     - docs/CURSEFORGE-CHANGELOG.md
+    - docs/pictures
     - art
     - tests
     - tools

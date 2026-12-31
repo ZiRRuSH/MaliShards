@@ -10,19 +10,290 @@ local ALERT_GAP = 300
 local LOG_SIZE = 20
 local db, panel, keepInput, minimapButton, syncSwitches
 local view = {}
+ns.modules = {}
 
--- Shards deleted since the bags last updated. WoW reports bag changes a moment after a
+-- Shards deleted that the bags don't show yet. WoW reports bag changes a moment after a
 -- delete, so without this, fast inputs would see the old count and trim past the keep amount.
-local pending = 0
+-- It only drops by as many shards as really disappeared, and clears after a few seconds
+-- with no change, so a delete the bags never show can't hold trimming up.
+local pending, lastTrim = 0, 0
 local shardCount = 0
 
 -- Passive trims blocked in a row. Another addon can spend an input first, so a block
 -- never switches trimming off; a long streak only earns a warning.
 local blockStreak, lastAlert = 0, nil
 
--- Messages
+-- Messages. In chat it's mShards: a lilac m, then the name in our window violet.
+local PREFIX = "|cffd6cdf2m|r|cffb06cffShards:|r "
+
 local function Message(text)
-    print("|cffae77ffMaliShards:|r " .. text)
+    print(PREFIX .. text)
+end
+
+ns.Message = Message
+
+-- Shared helpers for the Soulstone, summon and buff parts.
+function ns.IsSecret(value)
+    return issecretvalue ~= nil and issecretvalue(value) and true or false
+end
+
+-- Some reads are refused outright in combat on Forever, with an error instead of a hidden
+-- value. Ask makes the call safely; a refused read gives nothing back, like a hidden one.
+local function Answer(ok, ...)
+    if ok then
+        return ...
+    end
+end
+
+function ns.Ask(fn, ...)
+    if fn then
+        return Answer(pcall(fn, ...))
+    end
+end
+
+-- A yes/no answer from the game, or nil when it's hidden from addons.
+function ns.Bool(value)
+    if ns.IsSecret(value) then
+        return nil
+    end
+
+    return value and true or false
+end
+
+-- Names on Forever are "First Last", and UnitName gives the two parts separately.
+function ns.FullName(unit)
+    local first, last = UnitName(unit)
+
+    if ns.IsSecret(first) or ns.IsSecret(last) or type(first) ~= "string" then
+        return nil
+    end
+
+    if type(last) == "string" and last ~= "" then
+        return first .. " " .. last
+    end
+
+    return first
+end
+
+function ns.SameName(a, b)
+    return type(a) == "string" and type(b) == "string" and a:lower() == b:lower()
+end
+
+-- Secure buttons act on the press or the release, whichever the game's
+-- "ActionButtonUseKeyDown" setting says, the same way MaliFishing's cast button does.
+-- withRight also takes right-clicks, for rows that do something else with them.
+function ns.SecureClicks(button, withRight)
+    local down = GetCVarBool and GetCVarBool("ActionButtonUseKeyDown")
+    local left = down and "LeftButtonDown" or "LeftButtonUp"
+
+    if withRight then
+        button:RegisterForClicks(left, "RightButtonUp")
+    else
+        button:RegisterForClicks(left)
+    end
+end
+
+-- A thin scroll bar on a list's right edge: a faint track, and a violet thumb sized to how much
+-- of the list shows. It sits on a plain frame of its own, so it can move in a fight.
+function ns.ScrollBar(parent, top, bottom)
+    local colors = lite.colors
+    local bar = CreateFrame("Frame", nil, parent)
+    bar:SetPoint("TOPRIGHT", -5, top)
+    bar:SetPoint("BOTTOMRIGHT", -5, bottom)
+    bar:SetWidth(3)
+    bar.track = bar:CreateTexture(nil, "ARTWORK")
+    bar.track:SetAllPoints()
+    bar.track:SetColorTexture(colors.border[1], colors.border[2], colors.border[3], 0.6)
+    bar.thumb = bar:CreateTexture(nil, "OVERLAY")
+    bar.thumb:SetColorTexture(colors.accent[1], colors.accent[2], colors.accent[3], 0.9)
+
+    function bar:Set(first, shown, count)
+        if count <= shown then
+            self:Hide()
+            return
+        end
+
+        local height = self:GetHeight()
+        local thumb = math.max(12, height * shown / count)
+        local y = (height - thumb) * (first - 1) / (count - shown)
+        self.thumb:SetHeight(thumb)
+        self.thumb:ClearAllPoints()
+        self.thumb:SetPoint("TOPLEFT", 0, -y)
+        self.thumb:SetPoint("TOPRIGHT", 0, -y)
+        self.first, self.count = first, count
+        self:Show()
+    end
+
+    bar:Hide()
+    return bar
+end
+
+function ns.ClassColor(class)
+    local color = class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]
+
+    if color then
+        return { color.r, color.g, color.b }
+    end
+
+    return lite.colors.text
+end
+
+-- What the game lets the addon read, in and out of combat. /mshards stone shows it.
+ns.probes = {}
+
+function ns.Probe(name, readable)
+    local probe = ns.probes[name] or {}
+    ns.probes[name] = probe
+    local when = ns.Bool(UnitAffectingCombat("player")) ~= false and "combat" or "calm"
+    probe[when] = readable and "readable" or "hidden"
+end
+
+-- Buffs lock in fights, and in PvP and timed dungeons even out of combat.
+function ns.AurasLocked()
+    return InCombatLockdown() or ns.Bool(ns.Ask(C_Secrets and C_Secrets.ShouldAurasBeSecret)) == true
+end
+
+-- A buff's spell ID, end time and caster. false when the game won't say, nil past the last one.
+function ns.Buff(unit, index)
+    if C_UnitAuras and C_UnitAuras.GetBuffDataByIndex then
+        local ok, aura = pcall(C_UnitAuras.GetBuffDataByIndex, unit, index)
+
+        if not ok or ns.IsSecret(aura) then
+            return false
+        elseif not aura then
+            return nil
+        elseif ns.IsSecret(aura.spellId) then
+            return false
+        end
+
+        return aura.spellId, aura.expirationTime, aura.sourceUnit
+    end
+
+    local ok, name, _, _, _, _, expires, source, _, _, spellID = pcall(UnitBuff, unit, index)
+
+    if not ok or ns.IsSecret(name) or ns.IsSecret(spellID) then
+        return false
+    elseif name == nil then
+        return nil
+    end
+
+    return spellID, expires, source
+end
+
+local function Plural(count, word)
+    return count .. " " .. word .. (count == 1 and "" or "s")
+end
+
+function ns.Words(seconds)
+    if seconds >= 60 then
+        return Plural(math.ceil(seconds / 60), "minute")
+    end
+
+    return Plural(math.max(1, math.ceil(seconds)), "second")
+end
+
+-- A big line in the raid warning spot, on your screen only. Uses the game's own frame
+-- when it's there, or a small one of ours in the same place.
+local alertFrame
+
+local function OwnAlert(lines)
+    if not alertFrame then
+        alertFrame = CreateFrame("Frame", nil, UIParent)
+        alertFrame:SetSize(800, 60)
+        alertFrame:SetPoint("TOP", 0, -248)
+        alertFrame:SetFrameStrata("HIGH")
+        alertFrame.lines = {}
+
+        for i = 1, 2 do
+            local line = alertFrame:CreateFontString(nil, "OVERLAY", "GameFontNormalHuge")
+            line:SetPoint("TOP", 0, -(i - 1) * 30)
+            alertFrame.lines[i] = line
+        end
+
+        alertFrame:SetScript("OnUpdate", function(self)
+            local age = GetTime() - self.shownAt
+
+            if age >= 5 then
+                self:Hide()
+            elseif age >= 4 then
+                self:SetAlpha(5 - age)
+            end
+        end)
+    end
+
+    for i, line in ipairs(alertFrame.lines) do
+        local entry = lines[i]
+        line:SetText(entry and entry.text or "")
+
+        if entry then
+            line:SetTextColor(entry.color[1], entry.color[2], entry.color[3])
+        end
+    end
+
+    alertFrame.shownAt = GetTime()
+    alertFrame:SetAlpha(1)
+    alertFrame:Show()
+end
+
+-- Sounds for raid alerts, when "Play a sound with raid alerts" is on: the raid warning horn
+-- for "do something now", a shadowy warlock impact for bad news, a small bell for heads-ups.
+ns.SOUNDS = { horn = 8959, impact = 116238, bell = 6555 }
+local lastSound = 0
+
+local function AlertSound(sound)
+    if not db or not db.alertSound or not ns.SOUNDS[sound] or GetTime() - lastSound < 2 then
+        return
+    end
+
+    lastSound = GetTime()
+    PlaySound(ns.SOUNDS[sound], "Master")
+end
+
+-- /mshards debug sounds: each sound in use, two seconds apart, named in chat.
+local SOUND_TEST = {
+    { 8959, "Raid warning horn" },
+    { 116238, "Warlock impact" },
+    { 6555, "Small bell" },
+}
+
+local function TestSounds(index)
+    index = index or 1
+    local sound = SOUND_TEST[index]
+
+    if not sound then
+        return
+    end
+
+    Message("Sound " .. index .. " of " .. #SOUND_TEST .. ": " .. sound[2] .. " (" .. sound[1] .. ")")
+    PlaySound(sound[1], "Master")
+    C_Timer.After(2, function() TestSounds(index + 1) end)
+end
+
+function ns.RaidAlert(text, color, detail, sound)
+    AlertSound(sound)
+    local lines = { { text = text, color = color } }
+
+    if detail then
+        lines[2] = { text = detail, color = lite.colors.text }
+    end
+
+    if RaidNotice_AddMessage and RaidWarningFrame then
+        for _, entry in ipairs(lines) do
+            RaidNotice_AddMessage(RaidWarningFrame, entry.text,
+                { r = entry.color[1], g = entry.color[2], b = entry.color[3] })
+        end
+    else
+        OwnAlert(lines)
+    end
+end
+
+-- Every reminder is a line in chat, and with "Show raid alerts" on, the big line too.
+function ns.Alert(chat, title, color, detail, sound)
+    Message(chat)
+
+    if db and db.raidAlerts then
+        ns.RaidAlert(title, color, detail, sound)
+    end
 end
 
 -- A short record of anything that gets in trimming's way, kept in saved variables so
@@ -47,6 +318,8 @@ local function Log(text)
         table.remove(db.log, 1)
     end
 end
+
+ns.Log = Log
 
 local function ShowLog()
     if #db.log == 0 then
@@ -89,8 +362,32 @@ local function ScanShards()
     return total, target
 end
 
+-- Shards don't stack, so a soul bag holds one per slot. Soul bags are bag family 4.
+local function SoulBagSlots()
+    local total = 0
+    local lastBag = NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS or 4
+
+    for bag = 1, lastBag do
+        local _, family = C_Container.GetContainerNumFreeSlots(bag)
+
+        if type(family) == "number" and not ns.IsSecret(family) and family % 8 >= 4 then
+            total = total + C_Container.GetContainerNumSlots(bag)
+        end
+    end
+
+    return total
+end
+
+local function Carried()
+    if pending > 0 and GetTime() - lastTrim > 3 then
+        pending = 0
+    end
+
+    return shardCount - pending
+end
+
 local function Excess()
-    return db and math.max(0, shardCount - pending - db.max) or 0
+    return db and math.max(0, Carried() - db.max) or 0
 end
 
 local function Refresh()
@@ -98,17 +395,18 @@ local function Refresh()
         return
     end
 
-    local carried, excess = shardCount - pending, Excess()
+    local carried, excess = Carried(), Excess()
     view.count:SetText(carried)
     view.kept:SetText("/ " .. db.max .. " kept")
-    view.badge:Set(excess > 0 and (excess .. " to trim") or "all good", excess > 0)
+    view.match:SetEnabled(SoulBagSlots() > 0)
     view.gauge:Set(carried, db.max)
     view.trim:SetEnabled(excess > 0)
 end
 
 local function UpdateCount()
+    local before = shardCount
     shardCount = ScanShards()
-    pending = 0
+    pending = math.max(0, pending - math.max(0, before - shardCount))
     Refresh()
 end
 
@@ -204,6 +502,7 @@ local function Trim(quiet, source)
     end
 
     pending = pending + 1
+    lastTrim = GetTime()
     blockStreak = 0
     Refresh()
     return true
@@ -235,7 +534,7 @@ local function PassiveTrim(source)
     if blockStreak >= BLOCK_ALERT and (not lastAlert or GetTime() - lastAlert >= ALERT_GAP) then
         lastAlert = GetTime()
         Log("Warned in chat: blocked " .. blockStreak .. " times in a row")
-        print("|cffae77ffMaliShards:|r |cffff5a3cTrimming has been blocked " .. blockStreak
+        print(PREFIX .. "|cffff5a3cTrimming has been blocked " .. blockStreak
             .. " times in a row.|r Another addon may be using the same key presses and clicks."
             .. " Trim as you play stays on and keeps trying.")
     end
@@ -327,10 +626,21 @@ local function PassiveSummary()
     return "off"
 end
 
+-- The family's minimap tooltip look: dusty rose labels, peach values, violet clicks, lilac actions.
+local function TooltipInfo(label, value)
+    GameTooltip:AddLine("|cffd08fb0" .. label .. ":|r |cfff2b48c" .. value .. "|r")
+end
+
+local function TooltipClick(click, action)
+    GameTooltip:AddLine("|cff8787ed" .. click .. "|r|cffd6cdf2: " .. action .. "|r")
+end
+
+ns.TooltipClick = TooltipClick
+
 -- Interface
 local function BuildUI()
     panel = CreateFrame("Frame", "MaliShardsPanel", UIParent)
-    panel:SetSize(270, 262)
+    panel:SetSize(310, 274)
     panel:SetFrameStrata("DIALOG")
     panel:SetClampedToScreen(true)
     panel:SetMovable(true)
@@ -347,28 +657,46 @@ local function BuildUI()
         db.y = y - parentY
     end)
 
-    lite.Header(panel, "MaliShards")
+    local pages = {}
 
-    view.count = lite.Text(panel, 26, lite.colors.title)
-    view.count:SetPoint("TOPLEFT", 14, -52)
-    view.kept = lite.Text(panel, 13, lite.colors.muted)
+    for i = 1, 3 do
+        pages[i] = CreateFrame("Frame", nil, panel)
+        pages[i]:SetAllPoints()
+        pages[i]:Hide()
+    end
+
+    ns.pages = { shards = pages[1], soulstone = pages[2], buffs = pages[3] }
+    local tabs = lite.TabHeader(panel, { "Shards", "Soulstone", "Buffs" }, function(index)
+        db.tab = index
+
+        for i, frame in ipairs(pages) do
+            frame:SetShown(i == index)
+        end
+    end, "MaliShards")
+    local page = pages[1]
+    view.count = lite.Text(page, 26, lite.colors.title)
+    -- The window is as wide as the title row needs, never under 310, and the same on every
+    -- tab. Things on the right sit a fixed distance from the right edge.
+    local width = math.max(310, math.ceil(tabs.right) + 12 + 22 + 4)
+    panel:SetSize(width, 274)
+    local half = math.floor((width - 36) / 2)
+    ns.layout = { width = width, half = half, right = width - 14 - half, stepper = width - 130 }
+    view.count:SetPoint("TOPLEFT", 14, -40)
+    view.kept = lite.Text(page, 13, lite.colors.muted)
     view.kept:SetPoint("BOTTOMLEFT", view.count, "BOTTOMRIGHT", 6, 2)
-    view.badge = lite.Badge(panel)
-    view.badge:SetPoint("TOPRIGHT", -14, -58)
-    view.gauge = lite.Gauge(panel, 242)
-    view.gauge:SetPoint("TOPLEFT", 14, -90)
+    view.match = lite.Button(page, "Match Soul Bag", half, ns.layout.right, -40, function()
+        SetKeep(SoulBagSlots())
+    end)
+    view.gauge = lite.Gauge(page, width - 28)
+    view.gauge:SetPoint("TOPLEFT", 14, -82)
 
-    local label = lite.Text(panel, 12, lite.colors.muted)
-    label:SetPoint("TOPLEFT", 14, -114)
+    local label = lite.Text(page, 12, lite.colors.muted)
+    label:SetPoint("TOPLEFT", 14, -110)
     label:SetText("Keep")
 
-    local fewer = lite.IconButton(panel, "chevron-left", 26, 12)
-    fewer:SetPoint("TOPLEFT", 140, -108)
-    fewer:SetScript("OnClick", function()
-        SetKeep(math.max(0, db.max - 1))
+    keepInput = lite.Stepper(page, ns.layout.stepper, -104, function(step)
+        SetKeep(math.max(0, math.min(200, db.max + step)))
     end)
-    keepInput = lite.EditBox(panel, 52, 172, -108)
-    keepInput:SetNumeric(true)
     keepInput:SetMaxLetters(3)
     keepInput:SetText(tostring(db.max))
     keepInput:SetScript("OnEnterPressed", function(self)
@@ -382,31 +710,39 @@ local function BuildUI()
     keepInput:HookScript("OnEditFocusLost", function(self)
         SetKeep(self:GetText())
     end)
-    local more = lite.IconButton(panel, "chevron-right", 26, 12)
-    more:SetPoint("TOPLEFT", 230, -108)
-    more:SetScript("OnClick", function()
-        SetKeep(math.min(200, db.max + 1))
-    end)
 
-    view.trim = lite.Button(panel, "Trim one", 117, 14, -146, MaliShards_Delete, true, "scissors")
-    lite.Button(panel, "Create macro", 117, 139, -146, function()
+    view.trim = lite.Button(page, "Trim one", half, 14, -149, MaliShards_Delete, true, "scissors")
+    lite.Button(page, "Create macro", half, ns.layout.right, -149, function()
         EnsureMacro(false)
     end)
 
-    lite.Section(panel, "Trim as you play", -186)
-    local keys = lite.Switch(panel, "On key press", -202, function(on)
+    lite.Section(page, "Trim as you play", -198)
+    local keys = lite.Switch(page, "On key press", -214, function(on)
         SetPassive("trimOnKeys", on)
-    end, "Each key you press out of combat trims one excess shard. Your keys work exactly as usual.")
-    local clicks = lite.Switch(panel, "On world click", -226, function(on)
+    end, "Each key you press trims one extra shard. Never in a fight.")
+    local clicks = lite.Switch(page, "On world click", -238, function(on)
         SetPassive("trimOnClicks", on)
-    end, "Each click in the game world out of combat trims one excess shard.")
+    end, "Each click in the world trims one extra shard. Never in a fight.")
 
     syncSwitches = function()
         keys:SetOn(db.trimOnKeys)
         clicks:SetOn(db.trimOnClicks)
     end
 
-    panel:HookScript("OnShow", function()
+
+    for _, module in ipairs(ns.modules) do
+        if module.Options then
+            module.Options(ns.pages)
+        end
+    end
+
+    tabs:Select(db.tab)
+
+    -- A click anywhere on a window brings all of it to the front, and the one opened last
+    -- starts in front.
+    panel:SetToplevel(true)
+    panel:HookScript("OnShow", function(self)
+        self:Raise()
         syncSwitches()
         Refresh()
     end)
@@ -434,7 +770,7 @@ local function BuildUI()
     minimapButton:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     minimapButton:SetScript("OnClick", function(self, button)
         if button == "RightButton" then
-            MaliShards_Delete()
+            ns.summons.Toggle(self)
         else
             TogglePanel()
         end
@@ -462,11 +798,10 @@ local function BuildUI()
     minimapButton:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_LEFT")
         GameTooltip:AddLine("MaliShards")
-        GameTooltip:AddLine("Shards: " .. (shardCount - pending) .. " / Keep: " .. db.max, 1, 1, 1)
-        GameTooltip:AddLine("Trim as you play: " .. PassiveSummary(), 1, 1, 1)
-        GameTooltip:AddLine("Left-click: settings", 0.7, 0.7, 0.7)
-        GameTooltip:AddLine("Right-click: trim one excess shard", 0.7, 0.7, 0.7)
-        GameTooltip:AddLine("Drag: move", 0.7, 0.7, 0.7)
+        TooltipInfo("Shards", Carried() .. "/" .. db.max)
+        TooltipClick("Left-click", "settings")
+        TooltipClick("Right-click", "summons")
+        TooltipClick("Drag", "move")
         GameTooltip:Show()
     end)
     minimapButton:SetScript("OnLeave", function()
@@ -487,6 +822,8 @@ local function ShowHelp()
     Message("/mshards clicks - Turn trimming on world click on or off")
     Message("/mshards macro - Create the macro")
     Message("/mshards minimap - Show or hide the minimap icon")
+    Message("/mshards summon - Open or close the Summoning Grimoire")
+    Message("/mshards stone - Show what the game lets MaliShards see, for testing")
     Message("/mshards log - Show recent events, for troubleshooting")
 end
 
@@ -511,7 +848,7 @@ SlashCmdList.MALISHARDS = function(message)
     elseif command == "delete" or command == "trim" then
         MaliShards_Delete()
     elseif command == "status" then
-        Message((shardCount - pending) .. " shards, keeping " .. db.max .. ". Trim as you play: "
+        Message(Carried() .. " shards, keeping " .. db.max .. ". Trim as you play: "
             .. PassiveSummary() .. ".")
     elseif command == "keys" or command == "clicks" then
         local source = command == "keys" and "trimOnKeys" or "trimOnClicks"
@@ -528,6 +865,16 @@ SlashCmdList.MALISHARDS = function(message)
         end
 
         Message("Minimap icon " .. (db.hideMinimap and "hidden." or "shown."))
+    elseif command == "summon" or command == "summons" then
+        ns.summons.Toggle(minimapButton:IsShown() and minimapButton or nil)
+    elseif command == "stone" then
+        ns.stone.Report()
+    elseif command == "debug" and argument == "summons" then
+        ns.summons.Debug()
+    elseif command == "debug" and (argument == "stoned" or argument == "stoned raid") then
+        ns.stone.Debug(argument == "stoned raid")
+    elseif command == "debug" and argument == "sounds" then
+        TestSounds()
     elseif command == "log" then
         if argument == "clear" then
             db.log = {}
@@ -572,6 +919,20 @@ events:SetScript("OnEvent", function(self, event, name, detail)
 
         db.trimOnKeys = db.trimOnKeys ~= false
         db.trimOnClicks = db.trimOnClicks ~= false
+
+        db.alertSound = db.alertSound == true
+        db.raidAlerts = db.raidAlerts ~= false
+
+        if db.tab ~= 2 and db.tab ~= 3 then
+            db.tab = 1
+        end
+
+        for _, module in ipairs(ns.modules) do
+            if module.Load then
+                module.Load(db)
+            end
+        end
+
         input.Register("MaliShards", {
             keys = db.trimOnKeys,
             clicks = db.trimOnClicks,
@@ -583,6 +944,13 @@ events:SetScript("OnEvent", function(self, event, name, detail)
     elseif event == "PLAYER_LOGIN" and db then
         BuildUI()
         UpdateCount()
+
+        for _, module in ipairs(ns.modules) do
+            if module.Login then
+                module.Login()
+            end
+        end
+
         local getMetadata = C_AddOns and C_AddOns.GetAddOnMetadata
         Log("Loaded " .. (getMetadata and getMetadata(addonName, "Version") or addonName))
         Message("Loaded. /mshards help to list commands.")

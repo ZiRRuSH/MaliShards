@@ -1,9 +1,9 @@
--- Mali Lite 1.0.1: the Mali Style look in Soulstone colors, for small addons.
+-- Mali Lite 1.5: the Mali Style look in Soulstone colors, for small addons.
 
 local addonName, ns = ...
 local lite = {}
 ns.lite = lite
-lite.VERSION = "1.0.1"
+lite.VERSION = "1.5"
 
 local MEDIA = "Interface\\AddOns\\" .. addonName .. "\\media\\"
 local FONT = MEDIA .. "Inter-Regular.ttf"
@@ -24,6 +24,7 @@ lite.colors = {
     accent = hex("#b06cff"),
     accentFill = hex("#2a1340"),
     hover = hex("#6cff9a"),
+    selected = hex("#3a1650"),
     title = hex("#d6b0ff"),
     text = { 0.9, 0.88, 0.84 },
     muted = hex("#8c879a"),
@@ -95,6 +96,8 @@ local function Line(parent, y, left, right)
     return line
 end
 
+lite.Divider = Line
+
 function lite.Font(fontString, size)
     if not useGameFont then
         local file, height, flags = fontString:GetFont()
@@ -120,19 +123,66 @@ function lite.Panel(frame)
     return frame
 end
 
--- Title bar: the addon icon, a lavender title, a close button and a divider below.
-function lite.Header(panel, title)
+-- Title bar, 28 tall: an 18 px icon (the addon's own unless another is given), a lavender
+-- title (14 unless another size is given), a close button and a divider below. Returns the
+-- title, the close button and the icon.
+function lite.Header(panel, title, texture, size)
     local icon = panel:CreateTexture(nil, "ARTWORK")
-    icon:SetSize(20, 20)
-    icon:SetPoint("TOPLEFT", 12, -10)
-    icon:SetTexture(lite.ICON)
-    local text = lite.Text(panel, 14, colors.title)
-    text:SetPoint("LEFT", icon, "RIGHT", 8, 0)
+    icon:SetSize(18, 18)
+    icon:SetPoint("TOPLEFT", 9, -5)
+    icon:SetTexture(texture or lite.ICON)
+    local text = lite.Text(panel, size or 14, colors.title)
+    text:SetPoint("LEFT", icon, "RIGHT", 7, 0)
     text:SetText(title)
     local close = lite.IconButton(panel, "close", 22, 11, false)
-    close:SetPoint("TOPRIGHT", -8, -9)
+    close:SetPoint("TOPRIGHT", -4, -3)
     close:SetScript("OnClick", function() panel:Hide() end)
-    Line(panel, -40)
+    Line(panel, -28)
+    return text, close, icon
+end
+
+local function TabState(tab)
+    local color = tab.mliteHover and colors.hover or (tab.mliteActive and colors.text or colors.muted)
+    tab.label:SetTextColor(color[1], color[2], color[3])
+    tab.bar:SetShown(tab.mliteActive)
+end
+
+-- The title bar with the tabs on the same row, after the title. The active tab's bar sits
+-- on the divider. onSelect(index) runs when a tab is chosen. tabs.right is where the last
+-- tab ends, measured from the real text, so the window can be sized to fit the close button.
+function lite.TabHeader(panel, labels, onSelect, title)
+    local text = lite.Header(panel, title)
+    local tabs = { buttons = {} }
+    local x = 34 + math.ceil(text:GetStringWidth()) + 15
+    for index, label in ipairs(labels) do
+        local tab = CreateFrame("Button", nil, panel)
+        tab.label = lite.Text(tab, 12)
+        tab.label:SetPoint("CENTER", 0, 0)
+        tab.label:SetText(label)
+        local width = math.ceil(tab.label:GetStringWidth())
+        tab:SetSize(width, 28)
+        tab:SetPoint("TOPLEFT", x, 0)
+        x = x + width + 12
+        tab.bar = tab:CreateTexture(nil, "OVERLAY")
+        tab.bar:SetHeight(2)
+        tab.bar:SetPoint("BOTTOMLEFT", 0, 0)
+        tab.bar:SetPoint("BOTTOMRIGHT", 0, 0)
+        tab.bar:SetColorTexture(colors.accent[1], colors.accent[2], colors.accent[3], 1)
+        tab:SetScript("OnClick", function() tabs:Select(index) end)
+        tab:SetScript("OnEnter", function(self) self.mliteHover = true TabState(self) end)
+        tab:SetScript("OnLeave", function(self) self.mliteHover = false TabState(self) end)
+        tabs.buttons[index] = tab
+    end
+    tabs.right = x - 12
+    function tabs:Select(index)
+        self.current = index
+        for i, tab in ipairs(self.buttons) do
+            tab.mliteActive = i == index
+            TabState(tab)
+        end
+        onSelect(index)
+    end
+    return tabs
 end
 
 -- Section title in small capitals with a line running to the right edge.
@@ -201,6 +251,11 @@ function lite.Button(parent, label, width, x, y, callback, primary, iconName)
     button:SetScript("OnClick", callback)
     ButtonScripts(button)
     ButtonState(button)
+    -- A lit button wears the primary look, for one that stays on until clicked again.
+    function button:SetLit(on)
+        self.mlitePrimary = on and true or false
+        ButtonState(self)
+    end
     return button
 end
 
@@ -250,6 +305,219 @@ function lite.EditBox(parent, width, x, y)
     box:HookScript("OnEnter", function(self) self.mliteHover = true BoxState(self) end)
     box:HookScript("OnLeave", function(self) self.mliteHover = false BoxState(self) end)
     BoxState(box)
+    return box
+end
+
+-- A left-aligned text box for the player's own text. With lines above 1 the text wraps,
+-- and typing stops once it would need another line, so it never scrolls out of sight.
+function lite.TextBox(parent, width, x, y, maxLetters, lines)
+    local box = lite.EditBox(parent, width, x, y)
+    box:SetJustifyH("LEFT")
+    lite.Font(box, 12)
+    box:SetMaxLetters(maxLetters or 255)
+    lines = lines or 1
+
+    if lines == 1 then
+        box:SetTextInsets(8, 8, 0, 0)
+        return box
+    end
+
+    box:SetMultiLine(true)
+    box:SetHeight(lines * 15 + 10)
+    box:SetTextInsets(8, 8, 5, 5)
+    local measure = box:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    lite.Font(measure, 12)
+    measure:SetWidth(width - 16)
+    measure:SetWordWrap(true)
+    measure:Hide()
+    local kept = ""
+    box:HookScript("OnTextChanged", function(self, typed)
+        local text = self:GetText()
+        local flat = text:gsub("\n$", ""):gsub("\n", " ")
+
+        if flat ~= text then
+            self:SetText(flat)
+            return
+        end
+
+        measure:SetText(flat)
+        local count = measure:GetNumLines()
+
+        if typed and count and count > lines then
+            self:SetText(kept)
+            return
+        end
+
+        kept = flat
+    end)
+    return box
+end
+
+-- Arrow buttons either side of a small number box, like the Keep setting.
+-- onStep(-1 or 1) runs on an arrow click; the caller handles what's typed in the box.
+-- With a suffix such as "%", the box shows it, and drops it while you type.
+function lite.Stepper(parent, x, y, onStep, suffix)
+    local fewer = lite.IconButton(parent, "chevron-left", 26, 12)
+    fewer:SetPoint("TOPLEFT", x, y)
+    fewer:SetScript("OnClick", function() onStep(-1) end)
+    local box = lite.EditBox(parent, 52, x + 32, y)
+    box:SetNumeric(not suffix)
+
+    if suffix then
+        box:HookScript("OnEditFocusGained", function(self)
+            self:SetText((self:GetText():gsub("%D", "")))
+            self:SetNumeric(true)
+            self:HighlightText()
+        end)
+        box:HookScript("OnEditFocusLost", function(self)
+            self:SetNumeric(false)
+        end)
+    end
+
+    local more = lite.IconButton(parent, "chevron-right", 26, 12)
+    more:SetPoint("TOPLEFT", x + 90, y)
+    more:SetScript("OnClick", function() onStep(1) end)
+    return box
+end
+
+local function RowState(row)
+    local lit = row.mliteHover or row.mliteSelected
+    row.fill:SetShown(lit)
+    row.edge:SetShown(lit and not row.mlitePlain)
+end
+
+-- A tooltip that waits half a second, then shows up and to the right of the cursor, so it
+-- never sits on what you're pointing at, and goes as soon as you leave. fill(tooltip, frame)
+-- adds the lines; returning false shows nothing.
+local tipToken = 0
+function lite.Tip(frame, fill)
+    frame:HookScript("OnEnter", function(self)
+        tipToken = tipToken + 1
+        local token = tipToken
+        C_Timer.After(0.5, function()
+            if token ~= tipToken or not self:IsMouseOver() or not self:IsVisible() then
+                return
+            end
+            GameTooltip:SetOwner(self, "ANCHOR_CURSOR_RIGHT", 14, 10)
+            if fill(GameTooltip, self) == false then
+                GameTooltip:Hide()
+                return
+            end
+            GameTooltip:Show()
+        end)
+    end)
+    frame:HookScript("OnLeave", function()
+        tipToken = tipToken + 1
+        GameTooltip:Hide()
+    end)
+end
+
+-- A list row that lights up on hover with a soft fill and the violet edge on its left (plain
+-- rows keep just the fill): a name on the left and a muted tag on the right. Pass
+-- "SecureActionButtonTemplate" for a row that acts in game.
+function lite.ListRow(parent, template, plain)
+    local row = CreateFrame("Button", nil, parent, template)
+    row.mlitePlain = plain
+    row:SetHeight(24)
+    row.fill = row:CreateTexture(nil, "BACKGROUND")
+    row.fill:SetAllPoints()
+    row.fill:SetColorTexture(colors.selected[1], colors.selected[2], colors.selected[3], 1)
+    row.edge = row:CreateTexture(nil, "BORDER")
+    row.edge:SetPoint("TOPLEFT")
+    row.edge:SetPoint("BOTTOMLEFT")
+    row.edge:SetWidth(2)
+    row.edge:SetColorTexture(colors.accent[1], colors.accent[2], colors.accent[3], 1)
+    row.tag = lite.Text(row, 11, colors.muted)
+    row.tag:SetPoint("RIGHT", -11, 0)
+    row.label = lite.Text(row, 12)
+    row.label:SetPoint("LEFT", 13, 0)
+    row.label:SetPoint("RIGHT", row.tag, "LEFT", -8, 0)
+    row.label:SetJustifyH("LEFT")
+    row.label:SetWordWrap(false)
+    row:SetScript("OnEnter", function(self) self.mliteHover = true RowState(self) end)
+    row:SetScript("OnLeave", function(self) self.mliteHover = false RowState(self) end)
+    function row:SetSelected(on)
+        self.mliteSelected = on and true or false
+        RowState(self)
+    end
+    RowState(row)
+    return row
+end
+
+-- A small number box with a suffix such as "%". Type a number, or scroll over it to step.
+-- onChange(value) runs when the value changes.
+function lite.NumberBox(parent, width, x, y, low, high, step, suffix, onChange)
+    local box = CreateFrame("EditBox", nil, parent)
+    box:SetSize(width, 20)
+    box:SetPoint("TOPLEFT", x, y)
+    box:SetAutoFocus(false)
+    box:SetJustifyH("CENTER")
+    box:SetTextInsets(2, 2, 0, 0)
+    box:SetFontObject("GameFontHighlight")
+    lite.Font(box, 12)
+    box:SetTextColor(colors.text[1], colors.text[2], colors.text[3])
+    box:SetMaxLetters(3)
+    Flat(box)
+    box.value = low
+    suffix = suffix or ""
+
+    local function clamp(value)
+        return math.max(low, math.min(high, math.floor(value + 0.5)))
+    end
+
+    local function show(self)
+        self:SetNumeric(false)
+        self:SetText(self.value .. suffix)
+    end
+
+    local function set(self, value)
+        value = clamp(value)
+        if value ~= self.value then
+            self.value = value
+            onChange(value)
+        end
+        show(self)
+    end
+
+    function box:SetValue(value)
+        self.value = clamp(value)
+        if not self:HasFocus() then
+            show(self)
+        end
+    end
+
+    box:SetScript("OnEditFocusGained", function(self)
+        self:SetText(tostring(self.value))
+        self:SetNumeric(true)
+        self:HighlightText()
+        BoxState(self)
+    end)
+    box:SetScript("OnEditFocusLost", function(self)
+        local typed = tonumber(self:GetText())
+        if typed then
+            set(self, typed)
+        else
+            show(self)
+        end
+        BoxState(self)
+    end)
+    box:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+    box:SetScript("OnEscapePressed", function(self)
+        self:SetText(tostring(self.value))
+        self:ClearFocus()
+    end)
+    box:EnableMouseWheel(true)
+    box:SetScript("OnMouseWheel", function(self, delta)
+        if delta > 0 then
+            set(self, (math.floor(self.value / step) + 1) * step)
+        else
+            set(self, (math.ceil(self.value / step) - 1) * step)
+        end
+    end)
+    box:SetScript("OnEnter", function(self) self.mliteHover = true BoxState(self) end)
+    box:SetScript("OnLeave", function(self) self.mliteHover = false BoxState(self) end)
+    BoxState(box)
+    show(box)
     return box
 end
 
@@ -344,18 +612,17 @@ function lite.Switch(parent, label, y, onChange, tooltip)
     switch:SetScript("OnEnter", function(self)
         self.mliteHover = true
         SwitchState(self)
-        if tooltip then
-            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-            GameTooltip:SetText(label)
-            GameTooltip:AddLine(tooltip, 1, 1, 1, true)
-            GameTooltip:Show()
-        end
     end)
     switch:SetScript("OnLeave", function(self)
         self.mliteHover = false
         SwitchState(self)
-        GameTooltip:Hide()
     end)
+    if tooltip then
+        lite.Tip(switch, function(tip)
+            tip:SetText(label)
+            tip:AddLine(tooltip, 1, 1, 1, true)
+        end)
+    end
     switch:SetOn(false)
     return switch
 end
