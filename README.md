@@ -15,8 +15,6 @@ Your shards trim themselves. Everything else is one icon and a click away. 💜
 
 **Only want some of it?** Switch off whatever you don't need and use the rest.
 
-*I mained a warlock back in vanilla and Classic, and I just wanted the everyday stuff to be easier. For what it's worth, this took seven buttons off my action bars. Nine, if you count what was on shift.*
-
 <p align="center"><img src="docs/pictures/soulstone-colors.gif" alt="The Soulstone icon, one color at a time"><br><strong>The Soulstone icon</strong><br>The timer on it counts down how long your stone has left, or how long until the next one's ready.<br>Put it anywhere you like: Shift-drag to move it, Shift-scroll to resize it.</p>
 
 | <img src="docs/pictures/who-gets-stoned.png" alt="The Who gets stoned list"> | <img src="docs/pictures/grimoire.png" alt="The Summoning Grimoire"> |
